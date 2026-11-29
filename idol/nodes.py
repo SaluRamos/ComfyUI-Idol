@@ -4,8 +4,12 @@ the parts of Idol's pipeline those nodes do not have."""
 import logging
 
 import comfy.utils
+import numpy as np
 import torch
 import torch.nn.functional as F
+from scipy.sparse import csr_matrix
+from scipy.sparse.csgraph import connected_components
+from scipy.spatial import cKDTree
 from comfy_api.latest import IO
 
 from . import camera as cam
@@ -156,4 +160,78 @@ class IdolPruneSplat(IO.ComfyNode):
         return IO.NodeOutput(out, int(counts[0]))
 
 
-NODES = [IdolPreprocessImage, IdolCamera, IdolPruneSplat]
+class IdolRemoveSmallIslands(IO.ComfyNode):
+    @classmethod
+    def define_schema(cls):
+        return IO.Schema(
+            node_id="IdolRemoveSmallIslands",
+            display_name="Idol Remove Small Islands",
+            category="3d/idol",
+            search_aliases=["splat islands", "remove small components", "connected gaussian clusters"],
+            description="Finds spatially disconnected groups of Gaussians and removes groups smaller than the threshold. "
+                        "A Gaussian is connected to up to the nearest neighbors inside the distance radius.",
+            inputs=[
+                IO.Splat.Input("splat"),
+                IO.Int.Input("min_component_size", default=512, min=1, max=100000, step=64,
+                             tooltip="Remove connected groups with fewer Gaussians than this."),
+                IO.Float.Input("neighbor_distance", default=0.02, min=0.001, max=0.2, step=0.001,
+                               tooltip="Maximum center-to-center distance for linking Gaussians, in object units."),
+                IO.Int.Input("neighbors", default=8, min=2, max=32, step=1, advanced=True,
+                             tooltip="Maximum nearby Gaussians considered per point."),
+            ],
+            outputs=[
+                IO.Splat.Output(display_name="splat"),
+                IO.Int.Output(display_name="count"),
+                IO.Int.Output(display_name="removed_islands"),
+            ],
+        )
+
+    @classmethod
+    def execute(cls, splat, min_component_size, neighbor_distance, neighbors) -> IO.NodeOutput:
+        from comfy_api.latest import Types
+
+        kept = []
+        removed_islands = 0
+        for i in range(splat.positions.shape[0]):
+            n = int(splat.counts[i]) if splat.counts is not None else splat.positions.shape[1]
+            if n < 2 or min_component_size <= 1:
+                keep = torch.ones(n, dtype=torch.bool, device=splat.positions.device)
+            else:
+                points = splat.positions[i, :n].detach().to(device="cpu", dtype=torch.float32).contiguous().numpy()
+                k = min(neighbors + 1, n)
+                distances, indices = cKDTree(points).query(
+                    points, k=k, distance_upper_bound=neighbor_distance, workers=-1
+                )
+                if k == 1:
+                    distances = distances[:, None]
+                    indices = indices[:, None]
+                distances, indices = distances[:, 1:], indices[:, 1:]
+                rows = np.repeat(np.arange(n, dtype=np.int32), indices.shape[1])
+                cols = indices.reshape(-1)
+                valid = np.isfinite(distances.reshape(-1)) & (cols < n)
+                graph = csr_matrix((np.ones(valid.sum(), dtype=np.uint8), (rows[valid], cols[valid])), shape=(n, n))
+                graph = graph.maximum(graph.T)
+                component_count, labels = connected_components(graph, directed=False)
+                sizes = np.bincount(labels, minlength=component_count)
+                main_component = int(sizes.argmax())
+                keep_array = (sizes[labels] >= min_component_size) | (labels == main_component)
+                keep = torch.from_numpy(keep_array).to(device=splat.positions.device)
+                small = sizes < min_component_size
+                small[main_component] = False
+                removed_islands += int(np.count_nonzero(small))
+
+            idx = torch.nonzero(keep, as_tuple=True)[0]
+            kept.append(tuple(t[i, :n][idx] for t in (
+                splat.positions, splat.scales, splat.rotations, splat.opacities, splat.sh
+            )))
+
+        counts = torch.tensor([item[0].shape[0] for item in kept])
+        n_max = max(1, int(counts.max()))
+        pad = lambda t: F.pad(t, (0,) * (2 * (t.ndim - 1)) + (0, n_max - t.shape[0]))
+        batched = [torch.stack([pad(item[j]) for item in kept]) for j in range(5)]
+        uniform = bool((counts == n_max).all())
+        out = Types.SPLAT(*batched, counts=None if uniform else counts)
+        return IO.NodeOutput(out, int(counts[0]), removed_islands)
+
+
+NODES = [IdolPreprocessImage, IdolCamera, IdolPruneSplat, IdolRemoveSmallIslands]

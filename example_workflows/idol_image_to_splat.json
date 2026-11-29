@@ -1,8 +1,8 @@
 {
  "id": "b3d6c1a0-5e2f-4c7e-9a1b-1d013d000001",
  "revision": 0,
- "last_node_id": 22,
- "last_link_id": 25,
+ "last_node_id": 23,
+ "last_link_id": 29,
  "nodes": [
   {
    "id": 1,
@@ -581,9 +581,7 @@
      "name": "splat",
      "type": "SPLAT",
      "links": [
-      17,
-      20,
-      24
+      29
      ]
     },
     {
@@ -618,7 +616,7 @@
     {
      "name": "splat",
      "type": "SPLAT",
-     "link": 17
+     "link": 26
     },
     {
      "name": "bg_image",
@@ -715,7 +713,7 @@
     {
      "name": "splat",
      "type": "SPLAT",
-     "link": 20
+     "link": 27
     },
     {
      "name": "bg_image",
@@ -858,7 +856,7 @@
     {
      "name": "splat",
      "type": "SPLAT",
-     "link": 24
+     "link": 28
     }
    ],
    "outputs": [
@@ -970,6 +968,57 @@
     "## Idol: image to 3D gaussian splat\n\n[Idol](https://huggingface.co/speridlabs/idol) by Speridlabs is the TripoSplat architecture retrained, so ComfyUI runs it natively on the stock TripoSplat nodes. This pack adds the converted weights, **Idol Preprocess Image** (Idol's crop modes, background removal in place) and **Idol Camera** (the input camera the model predicts).\n\n**Models** (put each in the folder shown)\n\n| File | Folder | Source |\n|---|---|---|\n| `idol_fp16.safetensors` | `models/diffusion_models` | [nynxz/Idol](https://huggingface.co/nynxz/Idol) |\n| `idol_decoder_fp16.safetensors` | `models/vae` | [nynxz/Idol](https://huggingface.co/nynxz/Idol) |\n| `dino_v3_vit_h.safetensors` | `models/clip_vision` | [VAST-AI/TripoSplat](https://huggingface.co/VAST-AI/TripoSplat/tree/main/clip_vision) |\n| `flux2-vae.safetensors` | `models/vae` | [VAST-AI/TripoSplat](https://huggingface.co/VAST-AI/TripoSplat/tree/main/vae) |\n| `birefnet.safetensors` | `models/background_removal` | [Comfy-Org/BiRefNet](https://huggingface.co/Comfy-Org/BiRefNet/tree/main/background_removal) |\n\n**Settings**\n\n- Idol Preprocess Image `mode`: **synthetic** for renders / generated images (the object fills 1/1.2 of the frame), **real** for photographs (1/1.7).\n- KSampler: `euler` / `simple`, **50** steps, cfg **4.0** = Idol's defaults (cfg_strength 3 + time shift 3, which the model config carries). `dpmpp_2m` at 20 steps is a faster trade-off.\n- TripoSplat Decode `num_gaussians`: 262144 matches the octree's density; more oversamples the same points.\n- **Idol Prune Splat** drops the near-transparent gaussians (about half of them) that the 3D viewer and exports draw as a fuzzy halo. `min_opacity` 0.05 is a good default; `max_scale` 0.05 also removes needle-shaped spikes.\n- The top Render Splat shows the splat from the camera Idol predicted for the input, so it should look like the preprocessed image. The bottom one is a turntable.\n"
    ],
    "title": "Idol"
+  },
+  {
+   "id": 23,
+   "type": "IdolRemoveSmallIslands",
+   "pos": [
+    1130,
+    850
+   ],
+   "size": [
+    340,
+    150
+   ],
+   "flags": {},
+   "order": 14,
+   "mode": 0,
+   "inputs": [
+    {
+     "name": "splat",
+     "type": "SPLAT",
+     "link": 29
+    }
+   ],
+   "outputs": [
+    {
+     "name": "splat",
+     "type": "SPLAT",
+     "links": [
+      26,
+      27,
+      28
+     ]
+    },
+    {
+     "name": "count",
+     "type": "INT",
+     "links": []
+    },
+    {
+     "name": "removed_islands",
+     "type": "INT",
+     "links": []
+    }
+   ],
+   "properties": {
+    "Node name for S&R": "IdolRemoveSmallIslands"
+   },
+   "widgets_values": [
+    512,
+    0.02,
+    8
+   ]
   }
  ],
  "links": [
@@ -1102,14 +1151,6 @@
    "SPLAT"
   ],
   [
-   17,
-   14,
-   0,
-   15,
-   0,
-   "SPLAT"
-  ],
-  [
    18,
    13,
    0,
@@ -1124,14 +1165,6 @@
    16,
    0,
    "IMAGE"
-  ],
-  [
-   20,
-   14,
-   0,
-   17,
-   0,
-   "SPLAT"
   ],
   [
    21,
@@ -1158,20 +1191,44 @@
    "VIDEO"
   ],
   [
-   24,
-   14,
-   0,
-   20,
-   0,
-   "SPLAT"
-  ],
-  [
    25,
    20,
    0,
    21,
    0,
    "FILE_3D_SPLAT_ANY"
+  ],
+  [
+   26,
+   23,
+   0,
+   15,
+   0,
+   "SPLAT"
+  ],
+  [
+   27,
+   23,
+   0,
+   17,
+   0,
+   "SPLAT"
+  ],
+  [
+   28,
+   23,
+   0,
+   20,
+   0,
+   "SPLAT"
+  ],
+  [
+   29,
+   14,
+   0,
+   23,
+   0,
+   "SPLAT"
   ]
  ],
  "groups": [],

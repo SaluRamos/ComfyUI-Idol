@@ -11,10 +11,11 @@ seconds on a modern GPU.
   weights load with Load Diffusion Model and Load VAE and the stock TripoSplat nodes, KSampler, Render Splat,
   Save Splat and the 3D viewer run it. ComfyUI's offloading, dtypes, attention backends and `torch.compile`
   apply as usual.
-- **Three small nodes** for what Idol's pipeline adds on top: **Idol Preprocess Image** (its `synthetic` /
+- **Four small nodes** for what Idol's pipeline adds on top: **Idol Preprocess Image** (its `synthetic` /
   `real` crop modes, background removal in place), **Idol Camera** (the camera Idol predicts for the input, to
-  re-render the input view or start a turntable from it) and **Idol Prune Splat** (drops the near-transparent
-  gaussians that make the viewer and exports look hazy).
+  re-render the input view or start a turntable from it), **Idol Prune Splat** (drops the near-transparent
+  gaussians that make the viewer and exports look hazy), and **Idol Remove Small Islands** (removes small,
+  disconnected spatial groups of gaussians).
 
 ## Install
 
@@ -60,6 +61,7 @@ with the Idol files and the two Idol nodes:
 | Load VAE | `idol_decoder_fp16.safetensors` → TripoSplat Decode |
 | TripoSplat Decode | `num_gaussians` **262144** |
 | **Idol Prune Splat** | `min_opacity` **0.05**: keeps about half the gaussians, all the visible ones |
+| **Idol Remove Small Islands** | `min_component_size` **512**, `neighbor_distance` **0.02**; keeps the largest group |
 | **Idol Camera** → Render Splat | the splat from the predicted input camera: should look like the preprocessed image |
 | Render Splat (72 frames) → Create Video | a turntable |
 | Create 3D File (from Splat) → Save Splat | `.ply` (or `.spz`, ~10x smaller), shown in the 3D viewer |
@@ -116,6 +118,13 @@ and composited on black. The `mask` output is the alpha in that frame.
 Drops gaussians with opacity below `min_opacity` and, if `max_scale` is set, those whose longest axis exceeds
 it (object units; the object spans about one). Batches keep per-item counts. Put it between TripoSplat Decode
 and anything that saves, previews or renders.
+
+**Idol Remove Small Islands**: SPLAT → SPLAT, count, removed_islands
+
+Groups nearby Gaussian centers into connected components and removes components smaller than
+`min_component_size`. It always keeps the largest component. `neighbor_distance` is measured in object units;
+lower it if separate parts are merging, or raise it if one surface is being split into many pieces. Put it after
+Idol Prune Splat. This is a spatial approximation because a Gaussian splat has no explicit mesh connectivity.
 
 **Idol Camera**: LATENT → LOAD3D_CAMERA, yaw, pitch, distance, fov
 
